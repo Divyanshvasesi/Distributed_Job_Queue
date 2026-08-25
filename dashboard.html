@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Job Queue Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-base:    #080d18;
+      --bg-surface: #0f172a;
+      --bg-card:    #131f35;
+      --bg-input:   #0d1626;
+      --border:     rgba(99,102,241,0.15);
+      --border-dim: rgba(255,255,255,0.06);
+      --text-pri:   #f0f4ff;
+      --text-sec:   #8b98b8;
+      --text-dim:   #4a5568;
+      --blue:       #3b82f6;
+      --blue-glow:  rgba(59,130,246,0.25);
+      --green:      #10b981;
+      --green-glow: rgba(16,185,129,0.25);
+      --red:        #ef4444;
+      --red-glow:   rgba(239,68,68,0.25);
+      --purple:     #8b5cf6;
+      --purple-dark:#6d28d9;
+      --yellow:     #f59e0b;
+      --radius:     14px;
+      --radius-sm:  8px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg-base);
+      color: var(--text-pri);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    /* ── Animated background grid ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image:
+        linear-gradient(rgba(99,102,241,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(99,102,241,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+    }
+
+    .page-wrapper {
+      position: relative; z-index: 1;
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 24px 20px 60px;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 36px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border-dim);
+    }
+
+    .header-left { display: flex; align-items: center; gap: 14px; }
+
+    .logo-icon {
+      width: 42px; height: 42px;
+      background: linear-gradient(135deg, var(--purple), var(--blue));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 0 20px rgba(139,92,246,0.4);
+    }
+
+    header h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text-pri);
+      letter-spacing: -0.3px;
+    }
+
+    header p {
+      font-size: 0.78rem;
+      color: var(--text-sec);
+      margin-top: 1px;
+    }
+
+    .live-badge {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(16,185,129,0.1);
+      border: 1px solid rgba(16,185,129,0.3);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--green);
+      letter-spacing: 0.5px;
+    }
+
+    .live-dot {
+      width: 8px; height: 8px;
+      background: var(--green);
+      border-radius: 50%;
+      animation: pulse-dot 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(16,185,129,0.5); }
+      50%       { opacity: 0.85; transform: scale(1.1); box-shadow: 0 0 0 5px rgba(16,185,129,0); }
+    }
+
+    /* ── Stat Cards ── */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius);
+      padding: 24px 22px;
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+
+    .stat-card:hover { transform: translateY(-2px); }
+
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      border-radius: var(--radius) var(--radius) 0 0;
+    }
+
+    .stat-card.queued::before  { background: var(--blue); }
+    .stat-card.finished::before{ background: var(--green); }
+    .stat-card.failed::before  { background: var(--red); }
+
+    .stat-card.queued  { box-shadow: 0 0 30px var(--blue-glow); }
+    .stat-card.finished{ box-shadow: 0 0 30px var(--green-glow); }
+    .stat-card.failed  { box-shadow: 0 0 30px var(--red-glow); }
+
+    .stat-icon {
+      font-size: 1.4rem;
+      margin-bottom: 12px;
+      display: block;
+    }
+
+    .stat-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-sec);
+      margin-bottom: 8px;
+    }
+
+    .stat-value {
+      font-size: 2.6rem;
+      font-weight: 800;
+      font-family: 'JetBrains Mono', monospace;
+      line-height: 1;
+      transition: color 0.3s;
+    }
+
+    .stat-card.queued  .stat-value { color: var(--blue); }
+    .stat-card.finished .stat-value{ color: var(--green); }
+    .stat-card.failed  .stat-value { color: var(--red); }
+
+    .stat-sub {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      margin-top: 8px;
+    }
+
+    /* ── Panel base ── */
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 20px;
+    }
+
+    .panel-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--text-sec);
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-title .icon { font-size: 1rem; }
+
+    /* ── Form ── */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+
+    .form-group label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-sec);
+      letter-spacing: 0.3px;
+    }
+
+    .form-group input, .form-group textarea {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-pri);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.875rem;
+      padding: 10px 14px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      resize: none;
+    }
+
+    .form-group input:focus, .form-group textarea:focus {
+      border-color: var(--purple);
+      box-shadow: 0 0 0 3px rgba(139,92,246,0.15);
+    }
+
+    .form-group input::placeholder, .form-group textarea::placeholder {
+      color: var(--text-dim);
+    }
+
+    .btn-submit {
+      width: 100%;
+      padding: 12px 20px;
+      background: linear-gradient(135deg, var(--purple), var(--blue));
+      border: none;
+      border-radius: var(--radius-sm);
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 0.3px;
+      transition: opacity 0.2s, transform 0.15s, box-shadow 0.2s;
+      box-shadow: 0 4px 20px rgba(139,92,246,0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-submit:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 6px 25px rgba(139,92,246,0.5); }
+    .btn-submit:active { transform: translateY(0); }
+    .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed;
+      bottom: 28px; right: 28px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 18px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-pri);
+      max-width: 340px;
+      z-index: 100;
+      transform: translateY(80px);
+      opacity: 0;
+      transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+
+    #toast.show { transform: translateY(0); opacity: 1; }
+    #toast.success { border-color: rgba(16,185,129,0.4); }
+    #toast.error   { border-color: rgba(239,68,68,0.4); }
+
+    .toast-icon { font-size: 1.1rem; }
+
+    /* ── Activity Log ── */
+    .log-scroll {
+      max-height: 320px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .log-scroll::-webkit-scrollbar { width: 4px; }
+    .log-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .log-empty {
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 0.82rem;
+      padding: 40px 0;
+    }
+
+    .log-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-dim);
+      animation: slide-in 0.3s ease-out;
+    }
+
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateX(-10px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .log-item:last-child { border-bottom: none; }
+
+    .log-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 20px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .log-badge.queued   { background: rgba(59,130,246,0.15); color: var(--blue); border: 1px solid rgba(59,130,246,0.3); }
+    .log-badge.success  { background: rgba(16,185,129,0.15); color: var(--green); border: 1px solid rgba(16,185,129,0.3); }
+    .log-badge.error    { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid rgba(239,68,68,0.3); }
+
+    .log-info { flex: 1; min-width: 0; }
+
+    .log-id {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: var(--purple);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .log-meta {
+      font-size: 0.75rem;
+      color: var(--text-sec);
+      margin-top: 2px;
+    }
+
+    .log-time {
+      font-size: 0.68rem;
+      color: var(--text-dim);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* ── Status bar ── */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 20px;
+      padding: 10px 16px;
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-sm);
+      font-size: 0.72rem;
+      color: var(--text-dim);
+    }
+
+    .status-bar span { display: flex; align-items: center; gap: 6px; }
+
+    #last-updated { font-family: 'JetBrains Mono', monospace; color: var(--text-sec); }
+
+    /* ── Shimmer loader ── */
+    .shimmer {
+      background: linear-gradient(90deg, var(--bg-card) 25%, rgba(255,255,255,0.04) 50%, var(--bg-card) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+      border-radius: 4px;
+      height: 20px;
+    }
+
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+    @media (max-width: 600px) {
+      .stats-grid { grid-template-columns: 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
+      header { flex-direction: column; align-items: flex-start; gap: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrapper">
+
+    <!-- Header -->
+    <header>
+      <div class="header-left">
+        <div class="logo-icon">⚡</div>
+        <div>
+          <h1>Job Queue Monitor</h1>
+          <p>Distributed task pipeline · Redis + RQ</p>
+        </div>
+      </div>
+      <div class="live-badge">
+        <div class="live-dot"></div>
+        LIVE
+      </div>
+    </header>
+
+    <!-- Stat Cards -->
+    <div class="stats-grid">
+      <div class="stat-card queued">
+        <span class="stat-icon">🕐</span>
+        <div class="stat-label">Queued</div>
+        <div class="stat-value" id="stat-queued">—</div>
+        <div class="stat-sub">Waiting to be processed</div>
+      </div>
+      <div class="stat-card finished">
+        <span class="stat-icon">✅</span>
+        <div class="stat-label">Finished</div>
+        <div class="stat-value" id="stat-finished">—</div>
+        <div class="stat-sub">Successfully completed</div>
+      </div>
+      <div class="stat-card failed">
+        <span class="stat-icon">💀</span>
+        <div class="stat-label">Failed (DLQ)</div>
+        <div class="stat-value" id="stat-failed">—</div>
+        <div class="stat-sub">Exhausted all retries</div>
+      </div>
+    </div>
+
+    <!-- Send Test Job -->
+    <div class="panel">
+      <div class="panel-title"><span class="icon">🚀</span> Send Test Job</div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="input-email">Email Address</label>
+          <input id="input-email" type="email" placeholder="user@example.com" value="test@example.com" />
+        </div>
+        <div class="form-group">
+          <label for="input-message">Message</label>
+          <input id="input-message" type="text" placeholder="Hello from the queue!" value="Hello from the dashboard!" />
+        </div>
+      </div>
+      <button class="btn-submit" id="btn-submit" onclick="submitJob()">
+        <span>⚡</span> Submit Job to Queue
+      </button>
+    </div>
+
+    <!-- Activity Log -->
+    <div class="panel">
+      <div class="panel-title"><span class="icon">📋</span> Activity Log <span style="margin-left:auto;font-size:0.7rem;color:var(--text-dim);text-transform:none;letter-spacing:0" id="log-count"></span></div>
+      <div class="log-scroll" id="log-list">
+        <div class="log-empty">No jobs submitted yet. Hit "Submit Job" to get started!</div>
+      </div>
+    </div>
+
+    <!-- Status Bar -->
+    <div class="status-bar">
+      <span>🔄 Auto-refreshing every 2 seconds</span>
+      <span>Last updated: <span id="last-updated">—</span></span>
+    </div>
+
+  </div>
+
+  <!-- Toast -->
+  <div id="toast">
+    <span class="toast-icon" id="toast-icon"></span>
+    <span id="toast-msg"></span>
+  </div>
+
+  <script>
+    const activityLog = [];
+    let prevStats = { queued: null, finished: null, failed: null };
+
+    // ── Fetch & update stats ──
+    async function fetchStats() {
+      try {
+        const res = await fetch('/stats');
+        if (!res.ok) throw new Error('Stats fetch failed');
+        const data = await res.json();
+
+        animateValue('stat-queued',   prevStats.queued,   data.queued);
+        animateValue('stat-finished', prevStats.finished, data.finished);
+        animateValue('stat-failed',   prevStats.failed,   data.failed);
+
+        prevStats = { ...data };
+        document.getElementById('last-updated').textContent = new Date().toLocaleTimeString();
+      } catch (e) {
+        document.getElementById('last-updated').textContent = 'Error reaching API';
+      }
+    }
+
+    // ── Animate number change ──
+    function animateValue(id, from, to) {
+      const el = document.getElementById(id);
+      if (from === null) { el.textContent = to; return; }
+      if (from === to) return;
+      const duration = 400;
+      const start = performance.now();
+      const update = (now) => {
+        const t = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = Math.round(from + (to - from) * eased);
+        if (t < 1) requestAnimationFrame(update);
+        else el.textContent = to;
+      };
+      requestAnimationFrame(update);
+    }
+
+    // ── Submit job ──
+    async function submitJob() {
+      const email   = document.getElementById('input-email').value.trim();
+      const message = document.getElementById('input-message').value.trim();
+      const btn     = document.getElementById('btn-submit');
+
+      if (!email) { showToast('⚠️ Please enter an email address.', 'error'); return; }
+
+      btn.disabled = true;
+      btn.innerHTML = '<span>⏳</span> Submitting...';
+
+      try {
+        const res = await fetch('/submit-job', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, message }),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.detail || 'Submission failed');
+
+        addLogEntry({ id: data.job_id, email, message, status: 'queued' });
+        showToast(`✅ Job queued! ID: ${data.job_id.slice(0, 8)}…`, 'success');
+        fetchStats();
+
+      } catch (e) {
+        addLogEntry({ id: 'N/A', email, message, status: 'error', error: e.message });
+        showToast(`❌ Error: ${e.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<span>⚡</span> Submit Job to Queue';
+      }
+    }
+
+    // ── Log entry ──
+    function addLogEntry({ id, email, message, status, error }) {
+      activityLog.unshift({ id, email, message, status, error, time: new Date() });
+      renderLog();
+    }
+
+    function renderLog() {
+      const list = document.getElementById('log-list');
+      document.getElementById('log-count').textContent = `${activityLog.length} event${activityLog.length !== 1 ? 's' : ''}`;
+
+      if (activityLog.length === 0) {
+        list.innerHTML = '<div class="log-empty">No jobs submitted yet. Hit "Submit Job" to get started!</div>';
+        return;
+      }
+
+      list.innerHTML = activityLog.map(entry => `
+        <div class="log-item">
+          <span class="log-badge ${entry.status}">
+            ${entry.status === 'queued' ? '🕐' : entry.status === 'success' ? '✅' : '❌'}
+            ${entry.status}
+          </span>
+          <div class="log-info">
+            <div class="log-id">${entry.id}</div>
+            <div class="log-meta">${entry.email} · "${entry.message}"${entry.error ? ` · ${entry.error}` : ''}</div>
+          </div>
+          <div class="log-time">${entry.time.toLocaleTimeString()}</div>
+        </div>
+      `).join('');
+    }
+
+    // ── Toast ──
+    let toastTimer;
+    function showToast(msg, type = 'success') {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.className = `show ${type}`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.className = ''; }, 3500);
+    }
+
+    // ── Submit on Enter ──
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.target.id === 'input-email' || e.target.id === 'input-message')) {
+        submitJob();
+      }
+    });
+
+    // ── Boot ──
+    fetchStats();
+    setInterval(fetchStats, 2000);
+  </script>
+</body>
+</html>
